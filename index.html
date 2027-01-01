@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a241e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>ZERO-IN: 모바일 소총 슈팅</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- 상단 사격 뷰포트 (약 58%) -->
+    <section id="viewport-section">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- 상단 HUD 바 -->
+      <header id="top-hud">
+        <div class="hud-pill" id="phase-badge">영점 사격 · 100m</div>
+        <div class="hud-right">
+          <div class="hud-pill" id="ammo-badge">잔탄 3 / 3</div>
+          <div class="hud-pill score-pill" id="score-badge">0 PTS</div>
+          <button id="btn-sound" class="hud-pill sound-btn" type="button" aria-label="사운드 켜기/끄기">🔊</button>
+        </div>
+      </header>
+
+      <!-- 드래그 조준 안내 힌트 (최초 1회) -->
+      <div id="drag-hint">화면을 드래그해 가늠쇠를 조준하세요</div>
+
+      <!-- 영점 사격 진행 중 잠금 안내 -->
+      <div id="zero-lock-banner" class="hidden">
+        3발을 모두 사격한 뒤 탄착군을 보고 영점을 조절합니다
+      </div>
+    </section>
+
+    <!-- 하단 컨트롤 & 계기판 (약 42%) -->
+    <section id="control-deck">
+      <!-- 환경 계기판 스트립 -->
+      <div id="env-strip">
+        <div class="env-card">
+          <span class="env-label">거리</span>
+          <strong class="env-val" id="env-distance">100m</strong>
+        </div>
+        <div class="env-card">
+          <span class="env-label">바람</span>
+          <strong class="env-val" id="env-wind">0.0 m/s</strong>
+          <span class="env-sub" id="env-wind-dir">무풍</span>
+        </div>
+        <div class="env-card">
+          <span class="env-label">지면 온도</span>
+          <strong class="env-val" id="env-temp">20°C</strong>
+          <span class="env-sub" id="env-temp-note">표준</span>
+        </div>
+        <button id="btn-dope" class="dope-btn" type="button">
+          <span>탄도표</span>
+          <small>DOPE</small>
+        </button>
+      </div>
+
+      <!-- 가늠쇠 크리크 다이얼 영역 -->
+      <div id="dial-grid">
+        <!-- 상하 (Elevation) -->
+        <div class="dial-panel" id="elev-panel">
+          <div class="dial-header">
+            <span class="dial-title">상하 가늠쇠 (ELEV)</span>
+            <span class="dial-readout" id="elev-readout">0 클릭</span>
+          </div>
+          <div class="dial-controls">
+            <button class="dial-btn" data-axis="elev" data-delta="-5" type="button">-5</button>
+            <button class="dial-btn step" data-axis="elev" data-delta="-1" type="button">하 -1</button>
+            <button class="dial-btn step" data-axis="elev" data-delta="1" type="button">상 +1</button>
+            <button class="dial-btn" data-axis="elev" data-delta="5" type="button">+5</button>
+          </div>
+        </div>
+
+        <!-- 좌우 (Windage) -->
+        <div class="dial-panel" id="wind-panel">
+          <div class="dial-header">
+            <span class="dial-title">좌우 가늠쇠 (WIND)</span>
+            <span class="dial-readout" id="wind-readout">0 클릭</span>
+          </div>
+          <div class="dial-controls">
+            <button class="dial-btn" data-axis="wind" data-delta="-5" type="button">-5</button>
+            <button class="dial-btn step" data-axis="wind" data-delta="-1" type="button">좌 -1</button>
+            <button class="dial-btn step" data-axis="wind" data-delta="1" type="button">우 +1</button>
+            <button class="dial-btn" data-axis="wind" data-delta="5" type="button">+5</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 하단 발사 & 리셋 바 -->
+      <div id="action-bar">
+        <button id="btn-reset-dial" class="secondary-btn" type="button">다이얼 0</button>
+        <button id="btn-fire" class="fire-btn" type="button">
+          <span class="fire-main">사격 (FIRE)</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 시작 오버레이 -->
+    <div id="overlay-start" class="modal-overlay">
+      <div class="modal-card start-card">
+        <div class="tag-line">MOBILE BALLISTICS SHOOTER</div>
+        <h1>ZERO-IN<br /><span>멧돼지 소총 사격</span></h1>
+        <p class="desc">
+          실제 군대식 <strong>0점 조준사격 3발</strong>로 총기 영점을 맞춘 뒤,<br />
+          거리·바람 깃발·지면 온도를 보고 가늠쇠를 조절해<br />
+          움직이는 멧돼지를 사냥하는 <strong>3라운드</strong> 탄도 슈팅 게임입니다.
+        </p>
+        <ul class="rule-list">
+          <li><strong>1단계 · 영점 사격</strong> : 100m 표적에 3발 사격 후 탄착군을 보고 크리크 보정</li>
+          <li><strong>2단계 · 본게임 3라운드</strong> : 거리·바람·지면온도를 탄도표로 계산해 사격</li>
+          <li><strong>조작</strong> : 상단 화면 드래그로 조준 · 하단 다이얼로 가늠쇠 조절</li>
+        </ul>
+        <button id="btn-start-game" class="primary-btn" type="button">영점 사격 시작 (3발)</button>
+      </div>
+    </div>
+
+    <!-- 영점 사격 결과 & 크리크 보정 모달 -->
+    <div id="overlay-zero" class="modal-overlay hidden">
+      <div class="modal-card zero-card">
+        <div class="modal-head">
+          <h2>영점 탄착군 확인 · 크리크 보정</h2>
+          <span class="sub-badge">100m 기준 · 1칸 = 2클릭</span>
+        </div>
+        <div class="zero-canvas-wrap">
+          <canvas id="zero-canvas" width="240" height="240"></canvas>
+        </div>
+        <div id="zero-summary" class="zero-summary"></div>
+
+        <div class="zero-adjust-box">
+          <div class="zero-row">
+            <span>상하 영점 보정</span>
+            <div class="mini-stepper">
+              <button type="button" data-zaxis="elev" data-zdelta="-1">하 -1</button>
+              <strong id="zero-elev-val">0</strong>
+              <button type="button" data-zaxis="elev" data-zdelta="1">상 +1</button>
+            </div>
+          </div>
+          <div class="zero-row">
+            <span>좌우 영점 보정</span>
+            <div class="mini-stepper">
+              <button type="button" data-zaxis="wind" data-zdelta="-1">좌 -1</button>
+              <strong id="zero-wind-val">0</strong>
+              <button type="button" data-zaxis="wind" data-zdelta="1">우 +1</button>
+            </div>
+          </div>
+        </div>
+        <p class="hint-text">
+          ※ 보정 후 남은 영점 오차는 본게임 3라운드에도 그대로 유지됩니다.
+        </p>
+        <button id="btn-confirm-zero" class="primary-btn" type="button">영점 확정 · 본게임 시작</button>
+      </div>
+    </div>
+
+    <!-- 탄도 참고표 (DOPE 카드) 모달 -->
+    <div id="overlay-dope" class="modal-overlay hidden">
+      <div class="modal-card dope-card">
+        <div class="modal-head">
+          <h2>탄도 참고표 (DOPE CARD)</h2>
+          <button id="btn-close-dope" class="close-x" type="button">✕</button>
+        </div>
+        <div class="dope-body">
+          <div class="dope-section">
+            <h3>1. 거리 낙차 보정 (상하 ELEV)</h3>
+            <table class="dope-table">
+              <thead>
+                <tr><th>거리</th><th>낙차</th><th>권장 조절</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>100m</td><td>0.0</td><td>0</td></tr>
+                <tr><td>150m</td><td>-2.4</td><td>상 +2 ~ +3</td></tr>
+                <tr><td>200m</td><td>-6.0</td><td>상 +6</td></tr>
+                <tr><td>250m</td><td>-10.8</td><td>상 +11</td></tr>
+                <tr><td>300m</td><td>-16.8</td><td>상 +17</td></tr>
+                <tr><td>350m</td><td>-24.0</td><td>상 +24</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="dope-section">
+            <h3>2. 횡풍 편차 보정 (좌우 WIND)</h3>
+            <p class="formula-note">
+              편차(클릭) = <code>횡풍(m/s) × (거리/100) × 0.6</code><br />
+              • 깃발이 <strong>오른쪽</strong>으로 날리면 탄이 우측으로 밀림 → <strong>좌(-)</strong> 조절<br />
+              • 깃발이 <strong>왼쪽</strong>으로 날리면 탄이 좌측으로 밀림 → <strong>우(+)</strong> 조절<br />
+              • 대각선 바람(45°)은 횡풍 효과 약 <strong>70%</strong> 적용
+            </p>
+          </div>
+          <div class="dope-section">
+            <h3>3. 지면 온도 보정 (상하 ELEV)</h3>
+            <p class="formula-note">
+              기준 20°C 대비: <code>((온도 - 20) / 10) × (거리/100) × 0.8</code><br />
+              • <strong>고온 (&gt;20°C)</strong>: 공기 희박·상승기류로 탄이 높게 맞음 → <strong>하(-)</strong> 보정<br />
+              • <strong>저온 (&lt;20°C)</strong>: 공기 밀도 증가로 탄이 낮게 맞음 → <strong>상(+)</strong> 보정
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 탄착 리플레이 & 원인 분석 모달 -->
+    <div id="overlay-replay" class="modal-overlay hidden">
+      <div class="modal-card replay-card">
+        <div class="modal-head">
+          <h2 id="replay-title">명중!</h2>
+          <span class="sub-badge" id="replay-score">+100 PTS</span>
+        </div>
+        <div class="replay-canvas-wrap">
+          <canvas id="replay-canvas" width="280" height="170"></canvas>
+        </div>
+        <div class="breakdown-list" id="replay-breakdown"></div>
+        <button id="btn-next-round" class="primary-btn" type="button">다음 라운드</button>
+      </div>
+    </div>
+
+    <!-- 최종 결과 모달 -->
+    <div id="overlay-final" class="modal-overlay hidden">
+      <div class="modal-card final-card">
+        <div class="tag-line">MISSION COMPLETE</div>
+        <h2 id="final-grade">사격 완료</h2>
+        <div class="final-score" id="final-score">0 PTS</div>
+        <div id="final-details" class="final-details"></div>
+        <button id="btn-restart" class="primary-btn" type="button">새 소총으로 다시 도전</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
