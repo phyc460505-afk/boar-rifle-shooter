@@ -1,0 +1,11 @@
+{
+  "name": "영점 사격: 멧돼지 헌터",
+  "short_name": "소총 슈팅",
+  "description": "0점 조준사격과 탄도 계산(거리·바람·지면온도)으로 가늠쇠를 조절해 사격하는 모바일 소총 슈팅 게임",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#111613",
+  "theme_color": "#1a241e",
+  "icons": []
+}
