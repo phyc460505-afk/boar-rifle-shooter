@@ -1,4 +1,4 @@
-// Web Audio API 기반 제로-의존성 소총 사격 사운드 엔진
+// Web Audio API 기반 제로-의존성 소총 사격 사운드 + 적응형 전술 BGM 엔진
 // 모바일(iOS Safari / Android Chrome) 자동재생 정책 대응 포함
 
 class SoundEngine {
@@ -12,6 +12,13 @@ class SoundEngine {
     this.windFilter = null;
     this.windGain = null;
     this.currentWindSpeed = 0;
+
+    // 적응형 BGM 상태
+    this.bgmMaster = null;
+    this.bgmTimer = null;
+    this.bgmMode = 'off'; // 'off' | 'zeroing' | 'hunting' | 'final'
+    this.bgmRound = 1;
+    this.bgmStep = 0;
   }
 
   ensureContext() {
@@ -20,6 +27,10 @@ class SoundEngine {
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
       this.noiseBuffer = this._createNoiseBuffer(this.ctx, 2.0);
+
+      this.bgmMaster = this.ctx.createGain();
+      this.bgmMaster.gain.value = this.muted ? 0 : 0.24;
+      this.bgmMaster.connect(this.ctx.destination);
     }
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
@@ -39,9 +50,15 @@ class SoundEngine {
 
   setMuted(muted) {
     this.muted = muted;
-    if (this.windGain && this.ctx) {
-      const target = muted ? 0 : this._windGainForSpeed(this.currentWindSpeed);
-      this.windGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      if (this.windGain) {
+        const target = muted ? 0 : this._windGainForSpeed(this.currentWindSpeed);
+        this.windGain.gain.setTargetAtTime(target, now, 0.08);
+      }
+      if (this.bgmMaster) {
+        this.bgmMaster.gain.setTargetAtTime(muted ? 0 : 0.24, now, 0.08);
+      }
     }
   }
 
@@ -52,7 +69,199 @@ class SoundEngine {
 
   _windGainForSpeed(speedMs) {
     if (speedMs <= 0.3) return 0;
-    return Math.min(0.16, 0.015 + (speedMs / 9) * 0.13);
+    return Math.min(0.15, 0.015 + (speedMs / 9) * 0.12);
+  }
+
+  /**
+   * 적응형 배경음악 모드 전환 ('zeroing' | 'hunting' | 'final' | 'off')
+   */
+  setBgmMode(mode, round = 1) {
+    this.bgmMode = mode;
+    this.bgmRound = round;
+    this.bgmStep = 0;
+
+    if (this.bgmTimer) {
+      clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+    if (mode === 'off') return;
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    // 모드별 템포 (16분음표/8분음표 스텝 간격 ms)
+    let stepMs = 340;
+    if (mode === 'zeroing') stepMs = 380;
+    else if (mode === 'hunting') {
+      // 라운드가 오를수록 긴장감 상승 (96 -> 104 -> 114 BPM)
+      const bpm = round === 1 ? 96 : round === 2 ? 104 : 114;
+      stepMs = Math.round((60000 / bpm) / 2); // 8분음표 기준
+    } else if (mode === 'final') {
+      stepMs = 460;
+    }
+
+    this._tickBgm();
+    this.bgmTimer = setInterval(() => this._tickBgm(), stepMs);
+  }
+
+  _tickBgm() {
+    if (!this.ctx || !this.bgmMaster || this.muted || this.ctx.state !== 'running') {
+      this.bgmStep++;
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    const step = this.bgmStep % 16;
+    this.bgmStep++;
+
+    if (this.bgmMode === 'zeroing') {
+      // 차분한 집중 모드 (D 도리안: D2, A2, D3, F3, G3, A3, C4)
+      if (step === 0 || step === 8) {
+        this._bgmPad(now, step === 0 ? 73.42 : 65.41, 2.2, 0.32); // D2 / C2
+      }
+      if (step % 4 === 0) {
+        this._bgmPulse(now, 58, 0.24);
+      }
+      const melody = [293.66, 0, 349.23, 0, 392.0, 0, 329.63, 0, 293.66, 0, 440.0, 0, 392.0, 0, 349.23, 0];
+      const freq = melody[step];
+      if (freq > 0) {
+        this._bgmPluck(now, freq, 0.35, 0.16);
+      }
+      return;
+    }
+
+    if (this.bgmMode === 'hunting') {
+      // 긴장감 있는 사냥 스텔스 그루브 (D 마이너)
+      // 1. 묵직한 심장박동/탐 베이스 펄스
+      if (step === 0 || step === 3 || step === 8 || step === 10) {
+        const bassFreq = step < 8 ? 73.42 : step < 12 ? 58.27 : 65.41; // D2 -> Bb1 -> C2
+        this._bgmPulse(now, bassFreq, step === 0 || step === 8 ? 0.42 : 0.26);
+      }
+
+      // 2. 은밀한 하이햇 틱 (긴장감 리듬)
+      if (step % 2 === 1 || (this.bgmRound >= 2 && step % 4 === 2)) {
+        this._bgmHat(now, step % 4 === 3 ? 0.09 : 0.05);
+      }
+
+      // 3. 전술 신스 아르페지오/모티프
+      const motif =
+        this.bgmRound === 3
+          ? [293.66, 0, 349.23, 440.0, 0, 466.16, 440.0, 0, 349.23, 0, 329.63, 293.66, 0, 261.63, 293.66, 0]
+          : [293.66, 0, 0, 349.23, 0, 440.0, 0, 349.23, 293.66, 0, 0, 261.63, 0, 329.63, 0, 0];
+      const freq = motif[step];
+      if (freq > 0) {
+        this._bgmPluck(now, freq, 0.22, 0.18);
+      }
+
+      // 4. 저역 긴장 패드 (매 마디 시작)
+      if (step === 0) {
+        this._bgmPad(now, 146.83, 1.8, 0.16); // D3
+      }
+      return;
+    }
+
+    if (this.bgmMode === 'final') {
+      // 임무 완료 차분한 코드 패드 & 아르페지오
+      const roots = [146.83, 116.54, 130.81, 146.83]; // D3, Bb2, C3, D3
+      if (step % 4 === 0) {
+        this._bgmPad(now, roots[Math.floor(step / 4)], 1.6, 0.24);
+      }
+      const notes = [293.66, 349.23, 440.0, 587.33, 349.23, 466.16, 587.33, 523.25];
+      if (step % 2 === 0) {
+        this._bgmPluck(now, notes[(step / 2) % notes.length], 0.45, 0.14);
+      }
+    }
+  }
+
+  _bgmPad(startTime, freq, dur, vol) {
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(freq, startTime);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(340, startTime);
+
+    gain.gain.setValueAtTime(0.001, startTime);
+    gain.gain.linearRampToValueAtTime(vol, startTime + 0.25);
+    gain.gain.exponentialRampToValueAtTime(0.001, startTime + dur);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.bgmMaster);
+    osc.start(startTime);
+    osc.stop(startTime + dur + 0.05);
+  }
+
+  _bgmPulse(startTime, freq, vol) {
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq * 1.4, startTime);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.7, startTime + 0.14);
+
+    gain.gain.setValueAtTime(vol, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.18);
+
+    osc.connect(gain);
+    gain.connect(this.bgmMaster);
+    osc.start(startTime);
+    osc.stop(startTime + 0.2);
+  }
+
+  _bgmPluck(startTime, freq, dur, vol) {
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, startTime);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1400, startTime);
+    filter.frequency.exponentialRampToValueAtTime(360, startTime + dur);
+
+    gain.gain.setValueAtTime(vol, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, startTime + dur);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.bgmMaster);
+    osc.start(startTime);
+    osc.stop(startTime + dur + 0.03);
+  }
+
+  _bgmHat(startTime, vol) {
+    if (!this.noiseBuffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 6500;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(vol, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.035);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.bgmMaster);
+    src.start(startTime);
+    src.stop(startTime + 0.04);
+  }
+
+  /**
+   * 발사 시 BGM을 0.6초간 살짝 낮춰 총성이 또렷하게 들리도록 오토-덕킹
+   */
+  _duckBgm() {
+    if (!this.ctx || !this.bgmMaster || this.muted) return;
+    const now = this.ctx.currentTime;
+    this.bgmMaster.gain.cancelScheduledValues(now);
+    this.bgmMaster.gain.setValueAtTime(0.05, now);
+    this.bgmMaster.gain.linearRampToValueAtTime(0.24, now + 0.65);
   }
 
   /**
@@ -124,6 +333,7 @@ class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || this.muted || !this.noiseBuffer) return;
     const now = ctx.currentTime;
+    this._duckBgm();
 
     // 1. 고압 노이즈 크랙 (초기 폭발음)
     const crack = ctx.createBufferSource();
@@ -235,16 +445,13 @@ class SoundEngine {
     const start = ctx.currentTime + 0.14;
 
     if (zone === 'vital_head' || zone === 'vital_heart') {
-      // 묵직한 타격 + 선명한 급소 확인 2음 차임
       this._playThud(start, 110, 0.45);
       this._playTone(start + 0.05, 880, 0.14, 0.18, 'triangle');
       this._playTone(start + 0.14, 1320, 0.16, 0.24, 'triangle');
     } else if (zone === 'body') {
-      // 몸통 타격 + 단음 확인
       this._playThud(start, 95, 0.4);
       this._playTone(start + 0.06, 660, 0.12, 0.18, 'triangle');
     } else {
-      // 빗나감: 흙먼지 튀는 소리 + 멧돼지 놀라 도주하는 낮은 그르렁
       this._playThud(start, 150, 0.22);
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
