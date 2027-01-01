@@ -189,6 +189,7 @@ function startNewGame() {
   sound.ensureContext();
   sound.playConfirm();
   sound.updateWind(ZEROING_STAGE.windSpeedMs);
+  sound.setBgmMode('zeroing');
   updateHUD();
 }
 
@@ -217,6 +218,7 @@ function startHuntingRound(index) {
 
   overlayReplay.classList.add('hidden');
   sound.updateWind(state.currentStage.windSpeedMs);
+  sound.setBgmMode('hunting', state.currentStage.round);
   updateHUD();
 }
 
@@ -435,6 +437,7 @@ function openFinalModal() {
 
   overlayFinal.classList.remove('hidden');
   sound.updateWind(0);
+  sound.setBgmMode('final');
   updateHUD();
 }
 
